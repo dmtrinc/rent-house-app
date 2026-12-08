@@ -11,6 +11,7 @@ const commissionSchema = new Schema(
     note: { type: String, default: "", trim: true }, // nội dung chuyển khoản
     paidAt: { type: Date, default: () => new Date() },
     proofUrl: { type: String, default: "" }, // ảnh chụp đã chuyển khoản (Cloudinary)
+    proofRotation: { type: Number, default: 0 }, // góc xoay ảnh khi xem: 0 / 90 / 180 / 270
   },
   { timestamps: true }
 );

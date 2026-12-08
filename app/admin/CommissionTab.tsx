@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { BANKS, bankName, money, parseNumber, vietQrPayload } from "../../lib/billing";
-import { commissionNote } from "../../lib/commission";
+import { commissionNote, normRotation } from "../../lib/commission";
 import { cld } from "../../lib/image";
 import { api, btn, card, input, label, smallBtn, td, th, todayVN } from "./hoa-don/ui";
 
@@ -16,6 +17,7 @@ type Commission = {
   note: string;
   paidAt: string;
   proofUrl: string;
+  proofRotation?: number;
 };
 
 const CLOUD = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || "df717ylr1";
@@ -63,9 +65,85 @@ async function readClipboardImage(): Promise<File | null> {
   return null;
 }
 
-/* ─── Ô ảnh: kéo thả ảnh vào, bấm để chọn, Ctrl+V hoặc nút "Dán ảnh" để dán từ clipboard ─── */
-function ProofDrop({ url, onFile, onRemove, onError, onHover, busy, compact }: {
+/* ─── Khung xem ảnh lớn: nút đóng, xoay trái/phải 90°, tự lưu góc xoay ─── */
+function ProofViewer({ url, rotation, onRotate, onClose }: {
   url: string;
+  rotation: number;
+  onRotate?: (deg: number) => Promise<void> | void;
+  onClose: () => void;
+}) {
+  const [deg, setDeg] = useState(rotation); // không chuẩn hóa → xoay mượt qua 360°
+  const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const rotate = (d: number) => {
+    const next = deg + d;
+    setDeg(next);
+    if (!onRotate) return;
+    // Bấm xoay liên tục → chỉ lưu 1 lần sau khi dừng tay
+    setStatus("saving");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      try { await onRotate(normRotation(next)); setStatus("saved"); } catch { setStatus("error"); }
+    }, 500);
+  };
+  const rotateRef = useRef(rotate);
+  useEffect(() => { rotateRef.current = rotate; });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowLeft") rotateRef.current(-90);
+      else if (e.key === "ArrowRight") rotateRef.current(90);
+    };
+    window.addEventListener("keydown", onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = overflow; };
+  }, [onClose]);
+
+  const sideways = normRotation(deg) % 180 !== 0;
+  const bar: React.CSSProperties = { ...smallBtn, background: "#222", fontSize: 15, padding: "8px 14px" };
+
+  return createPortal(
+    <div
+      onClick={onClose}
+      style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.88)", display: "flex", alignItems: "center", justifyContent: "center" }}
+    >
+      <img
+        src={cld(url, { w: 1600 })}
+        alt="Ảnh chuyển khoản"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          maxWidth: sideways ? "80vh" : "92vw", maxHeight: sideways ? "92vw" : "80vh",
+          transform: `rotate(${deg}deg)`, transition: "transform .25s ease", borderRadius: 6,
+          boxShadow: "0 10px 40px rgba(0,0,0,.6)", background: "#fff",
+        }}
+      />
+      <button type="button" onClick={onClose} title="Đóng (Esc)" aria-label="Đóng"
+        style={{ position: "fixed", top: 16, right: 16, width: 44, height: 44, borderRadius: "50%", border: "1px solid #444", background: "#222", color: "#fff", fontSize: 22, cursor: "pointer" }}>
+        ✕
+      </button>
+      <div onClick={(e) => e.stopPropagation()}
+        style={{ position: "fixed", bottom: 20, left: "50%", transform: "translateX(-50%)", display: "flex", gap: 8, alignItems: "center", background: "rgba(17,17,17,.9)", border: "1px solid #333", borderRadius: 12, padding: 8 }}>
+        <button type="button" onClick={() => rotate(-90)} style={bar} title="Xoay trái 90° (phím ←)">⟲ Xoay trái</button>
+        <button type="button" onClick={() => rotate(90)} style={bar} title="Xoay phải 90° (phím →)">⟳ Xoay phải</button>
+        <span style={{ fontSize: 12, minWidth: 70, textAlign: "center", color: status === "error" ? "#ff8a8a" : status === "saved" ? "#4ade80" : "#888" }}>
+          {status === "saving" ? "Đang lưu…" : status === "saved" ? "✓ Đã lưu" : status === "error" ? "Lỗi lưu" : ""}
+        </span>
+        <button type="button" onClick={onClose} style={bar}>Đóng</button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ─── Ô ảnh: kéo thả ảnh vào, bấm để chọn, Ctrl+V hoặc nút "Dán ảnh" để dán từ clipboard ─── */
+function ProofDrop({ url, rotation = 0, onRotate, onFile, onRemove, onError, onHover, busy, compact }: {
+  url: string;
+  rotation?: number;
+  /** Lưu góc xoay mới (0/90/180/270). */
+  onRotate?: (deg: number) => Promise<void> | void;
   onFile: (f: File) => void;
   onRemove?: () => void;
   onError: (msg: string) => void;
@@ -76,6 +154,8 @@ function ProofDrop({ url, onFile, onRemove, onError, onHover, busy, compact }: {
 }) {
   const [over, setOver] = useState(false);
   const [hover, setHover] = useState(false);
+  const [viewing, setViewing] = useState(false);
+  const closeViewer = useCallback(() => setViewing(false), []);
   const fileRef = useRef<HTMLInputElement>(null);
   const pick = (files: FileList | null | undefined) => {
     const f = firstImage(files);
@@ -91,6 +171,8 @@ function ProofDrop({ url, onFile, onRemove, onError, onHover, busy, compact }: {
     }
   };
   const size = compact ? 72 : 160;
+  const square = compact || Boolean(url); // có ảnh → ô vuông để xoay vừa khung
+  const open = () => { if (busy) return; if (url) setViewing(true); else fileRef.current?.click(); };
   const hot = over || (compact && hover);
 
   return (
@@ -102,22 +184,22 @@ function ProofDrop({ url, onFile, onRemove, onError, onHover, busy, compact }: {
       <div
         tabIndex={0}
         role="button"
-        title={compact ? "Kéo ảnh vào, bấm để chọn, hoặc trỏ chuột vào đây rồi Ctrl+V để dán" : "Kéo ảnh vào, bấm để chọn, hoặc Ctrl+V để dán"}
-        onClick={() => !busy && fileRef.current?.click()}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileRef.current?.click(); } }}
+        title={url ? "Bấm để xem ảnh" : compact ? "Kéo ảnh vào, bấm để chọn, hoặc trỏ chuột vào đây rồi Ctrl+V để dán" : "Kéo ảnh vào, bấm để chọn, hoặc Ctrl+V để dán"}
+        onClick={open}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }}
         onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) pick(e.dataTransfer.files); }}
         style={{
-          width: compact ? size : "100%", maxWidth: compact ? size : 360, height: size,
-          border: `2px dashed ${hot ? "#ff9800" : "#444"}`, borderRadius: 10,
-          background: hot ? "#2a1d05" : "#181818", cursor: busy ? "wait" : "pointer",
+          width: square ? size : "100%", maxWidth: square ? size : 360, height: size,
+          border: `2px ${url && !over ? "solid" : "dashed"} ${hot ? "#ff9800" : "#444"}`, borderRadius: 10,
+          background: hot ? "#2a1d05" : "#181818", cursor: busy ? "wait" : url ? "zoom-in" : "pointer",
           display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden",
           position: "relative", outline: "none", flexShrink: 0,
         }}
       >
         {url ? (
-          <img src={cld(url, { w: compact ? 160 : 480 })} alt="Ảnh chuyển khoản" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: busy ? 0.4 : 1 }} />
+          <img src={cld(url, { w: compact ? 160 : 480 })} alt="Ảnh chuyển khoản" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: busy ? 0.4 : 1, transform: `rotate(${rotation}deg)` }} />
         ) : (
           <div style={{ textAlign: "center", color: "#888", fontSize: compact ? 11 : 13, padding: 6 }}>
             <div style={{ fontSize: compact ? 20 : 30 }}>{busy ? "⏳" : "📷"}</div>
@@ -133,13 +215,14 @@ function ProofDrop({ url, onFile, onRemove, onError, onHover, busy, compact }: {
           <button type="button" onClick={pasteBtn} style={smallBtn} title="Dán ảnh đang có trong clipboard">📋 Dán ảnh</button>
           {url && (
             <>
-              <a href={url} target="_blank" rel="noreferrer" style={{ ...smallBtn, textDecoration: "none", textAlign: "center" }}>🔍 Xem</a>
+              <button type="button" onClick={() => setViewing(true)} style={smallBtn}>🔍 Xem</button>
               <button type="button" onClick={() => fileRef.current?.click()} style={smallBtn}>🔄 Đổi ảnh</button>
               {onRemove && <button type="button" onClick={onRemove} style={{ ...smallBtn, color: "#ff8a8a" }}>✕ Xóa ảnh</button>}
             </>
           )}
         </div>
       )}
+      {viewing && url && <ProofViewer url={url} rotation={rotation} onRotate={onRotate} onClose={closeViewer} />}
     </div>
   );
 }
@@ -149,6 +232,7 @@ export default function CommissionTab() {
   const [error, setError] = useState("");
   const [form, setForm] = useState(EMPTY);
   const [proof, setProof] = useState("");
+  const [proofRotation, setProofRotation] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [qr, setQr] = useState({ payload: "", svg: "" });
@@ -197,7 +281,7 @@ export default function CommissionTab() {
   const onProofFile = async (f: File) => {
     setUploading(true);
     setError("");
-    try { setProof(await uploadProof(f)); } catch (e: any) { setError(e.message); }
+    try { setProof(await uploadProof(f)); setProofRotation(0); } catch (e: any) { setError(e.message); }
     finally { setUploading(false); }
   };
 
@@ -208,11 +292,12 @@ export default function CommissionTab() {
     try {
       const doc = await api<Commission>("/api/admin/commissions", {
         method: "POST",
-        json: { ...form, bankAccount: account, room, amount, proofUrl: proof },
+        json: { ...form, bankAccount: account, room, amount, proofUrl: proof, proofRotation },
       });
       setList((l) => [doc, ...(l ?? [])]);
       setForm({ ...EMPTY, paidAt: todayVN() });
       setProof("");
+      setProofRotation(0);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -337,7 +422,7 @@ export default function CommissionTab() {
 
           <div>
             <span style={label}>Ảnh chụp đã chuyển khoản (có thể thêm sau)</span>
-            <ProofDrop url={proof} busy={uploading} onFile={onProofFile} onRemove={() => setProof("")} onError={setError} />
+            <ProofDrop url={proof} rotation={proofRotation} onRotate={setProofRotation} busy={uploading} onFile={onProofFile} onRemove={() => setProof("")} onError={setError} />
           </div>
         </div>
 
@@ -406,7 +491,7 @@ export default function CommissionTab() {
                   <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>{c.amount ? `${money(c.amount)} đ` : <span style={{ color: "#666" }}>—</span>}</td>
                   <td style={{ ...td, color: "#aaa", fontSize: 13 }}>{c.note}</td>
                   <td style={td}>
-                    <ProofDrop compact url={c.proofUrl} busy={rowBusy === c._id} onFile={(f) => onRowFile(c, f)} onRemove={() => removeRowProof(c)} onError={setError}
+                    <ProofDrop compact url={c.proofUrl} rotation={c.proofRotation ?? 0} onRotate={(deg) => patchRow(c._id, { proofRotation: deg })} busy={rowBusy === c._id} onFile={(f) => onRowFile(c, f)} onRemove={() => removeRowProof(c)} onError={setError}
                       onHover={(a) => { hoverRow.current = a ? c : (hoverRow.current?._id === c._id ? null : hoverRow.current); }} />
                   </td>
                   <td style={td}>
