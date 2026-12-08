@@ -38,6 +38,7 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
   const [priceHistory, setPriceHistory] = useState<string[]>([]);
   const [selectedFurniture, setSelectedFurniture] = useState<string[]>([]);
   const [extraFurniture, setExtraFurniture] = useState("");
+  const [area, setArea] = useState("");
   const [formValues, setFormValues] = useState({
     title: "",
     price: "",
@@ -78,6 +79,7 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
 
         setImages(data.images || []);
         setCoverImage(data.coverImage || "");
+        setArea(data.area != null ? String(data.area) : "");
 
         // Restore furniture from data
         if (Array.isArray(data.furniture)) {
@@ -211,6 +213,32 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
       alert("❌ Lỗi: " + (data.error || "Không thể cập nhật"));
     }
     setIsSubmitting(false);
+  };
+
+  // Nhân bản: đưa ảnh + nội dung hiện tại (kể cả phần đang sửa dở) vào bản nháp
+  // của trang Đăng tin, rồi chuyển sang đó để chỉnh và đăng thành tin mới.
+  const handleDuplicate = () => {
+    if (localStorage.getItem("listing_draft") &&
+        !confirm("Tạo tin mới từ tin này?\nBản nháp đăng tin đang có (nếu có) sẽ bị thay thế.")) return;
+    const draft = {
+      formData: {
+        title: formValues.title,
+        price: formValues.price,
+        area,
+        address: formValues.address,
+        description: formValues.description,
+        contactPhone: formValues.contactPhone,
+        availableDate: formValues.availableDate,
+        highlightsText: formValues.highlightsText,
+      },
+      images,
+      coverImage,
+      selectedFurniture,
+      extraFurniture,
+      duplicatedFrom: id,
+    };
+    localStorage.setItem("listing_draft", JSON.stringify(draft));
+    router.push("/dang-tin");
   };
 
   const handleDelete = async () => {
@@ -494,6 +522,14 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
               {isDeleting ? "Đang xóa..." : "🗑️ Xóa tin"}
             </button>
           </div>
+
+          <button type="button" onClick={handleDuplicate} disabled={uploadingCount > 0} style={{
+            padding: "12px", borderRadius: "8px", fontSize: "15px", fontWeight: "600",
+            border: "1px solid #006633", cursor: uploadingCount > 0 ? "not-allowed" : "pointer",
+            background: "#fff", color: "#006633"
+          }}>
+            📋 Nhân bản tin — tạo tin mới dùng lại ảnh & nội dung
+          </button>
 
           <Link href="/" style={{ textAlign: "center", color: "#999", fontSize: "13px", textDecoration: "none" }}>← Hủy bỏ, quay lại trang chủ</Link>
         </form>

@@ -46,6 +46,9 @@ export default function DangTinPage() {
   const [priceHistory, setPriceHistory] = useState<string[]>([]);
   const [selectedFurniture, setSelectedFurniture] = useState<string[]>([]);
   const [extraFurniture, setExtraFurniture] = useState("");
+  const [duplicatedFrom, setDuplicatedFrom] = useState<string | null>(null);
+  // Chỉ lưu nháp sau khi đã đọc nháp cũ, để lần render đầu (state rỗng) không ghi đè mất nháp.
+  const [draftLoaded, setDraftLoaded] = useState(false);
   const [formData, setFormData] = useState({
     title: "",
     price: "",
@@ -77,14 +80,17 @@ export default function DangTinPage() {
         setCoverImage(parsed.coverImage || "");
         setSelectedFurniture(parsed.selectedFurniture || []);
         setExtraFurniture(parsed.extraFurniture || "");
+        setDuplicatedFrom(parsed.duplicatedFrom || null);
       } catch {}
     }
+    setDraftLoaded(true);
   }, []);
 
   useEffect(() => {
-    const draft = { formData, images, coverImage, selectedFurniture, extraFurniture };
+    if (!draftLoaded) return;
+    const draft = { formData, images, coverImage, selectedFurniture, extraFurniture, duplicatedFrom };
     localStorage.setItem("listing_draft", JSON.stringify(draft));
-  }, [formData, images, coverImage, selectedFurniture, extraFurniture]);
+  }, [formData, images, coverImage, selectedFurniture, extraFurniture, duplicatedFrom, draftLoaded]);
 
   useEffect(() => {
     if (images.length > 0 && !coverImage) setCoverImage(images[0]);
@@ -220,7 +226,22 @@ export default function DangTinPage() {
 
       <main style={{ maxWidth: "680px", margin: "0 auto", padding: "40px 20px 80px" }}>
         <h1 style={{ fontSize: "28px", fontWeight: "600", color: "#222", marginBottom: "8px" }}>Đăng tin cho thuê</h1>
-        <p style={{ fontSize: "15px", color: "#717171", marginBottom: "32px" }}>Hoàn tất các thông tin bên dưới để đăng tin</p>
+        <p style={{ fontSize: "15px", color: "#717171", marginBottom: duplicatedFrom ? "16px" : "32px" }}>Hoàn tất các thông tin bên dưới để đăng tin</p>
+
+        {duplicatedFrom && (
+          <div style={{ background: "#e8f5e9", border: "1px solid #a5d6a7", borderRadius: "8px", padding: "12px 14px", marginBottom: "28px", fontSize: "14px", color: "#2e7d32", display: "flex", gap: "12px", alignItems: "flex-start" }}>
+            <span style={{ flex: 1 }}>
+              📋 Đây là bản sao của một tin đã đăng (ảnh &amp; nội dung đã được điền sẵn). Hãy sửa những gì khác — giá, số phòng, ngày trống… — rồi bấm <b>Đăng tin</b> để tạo tin mới. Tin gốc giữ nguyên.
+            </span>
+            <button type="button" onClick={() => {
+              if (!confirm("Xoá toàn bộ nội dung đã sao chép và bắt đầu tin trống?")) return;
+              setFormData({ title: "", price: "", area: "", address: "", description: DEFAULT_DESCRIPTION, contactPhone: "", availableDate: "", highlightsText: "" });
+              setImages([]); setCoverImage(""); setSelectedFurniture([]); setExtraFurniture(""); setDuplicatedFrom(null);
+            }} style={{ background: "none", border: "none", color: "#2e7d32", textDecoration: "underline", cursor: "pointer", fontSize: "13px", whiteSpace: "nowrap", padding: 0 }}>
+              Bắt đầu tin trống
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "28px" }}>
 
