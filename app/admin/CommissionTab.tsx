@@ -39,38 +39,79 @@ function fmtDate(s: string) {
   return isNaN(d.getTime()) ? "" : d.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 }
 
-/* ─── Ô kéo-thả ảnh: kéo ảnh vào, bấm để chọn, hoặc Ctrl+V dán ảnh chụp màn hình ─── */
-function ProofDrop({ url, onFile, onRemove, busy, compact }: {
+/** Lấy ảnh đầu tiên trong danh sách file (kéo thả / dán / chọn). */
+function firstImage(files: FileList | null | undefined): File | null {
+  return (files && Array.from(files).find((x) => x.type.startsWith("image/"))) || null;
+}
+
+/** Đọc ảnh trong clipboard qua nút bấm (Clipboard API). null nếu clipboard không có ảnh. */
+async function readClipboardImage(): Promise<File | null> {
+  if (!navigator.clipboard?.read) throw new Error("Trình duyệt không hỗ trợ nút dán — hãy bấm Ctrl+V");
+  let items: ClipboardItems;
+  try {
+    items = await navigator.clipboard.read();
+  } catch {
+    throw new Error("Trình duyệt chưa cho đọc clipboard — hãy cho phép, hoặc bấm Ctrl+V");
+  }
+  for (const item of items) {
+    const type = item.types.find((t) => t.startsWith("image/"));
+    if (type) {
+      const blob = await item.getType(type);
+      return new File([blob], `chuyen-khoan.${type.split("/")[1] || "png"}`, { type });
+    }
+  }
+  return null;
+}
+
+/* ─── Ô ảnh: kéo thả ảnh vào, bấm để chọn, Ctrl+V hoặc nút "Dán ảnh" để dán từ clipboard ─── */
+function ProofDrop({ url, onFile, onRemove, onError, onHover, busy, compact }: {
   url: string;
   onFile: (f: File) => void;
   onRemove?: () => void;
+  onError: (msg: string) => void;
+  /** Rê chuột vào/ra — để Ctrl+V dán vào đúng ô đang trỏ. */
+  onHover?: (active: boolean) => void;
   busy: boolean;
   compact?: boolean;
 }) {
   const [over, setOver] = useState(false);
+  const [hover, setHover] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const pick = (files: FileList | null | undefined) => {
-    const f = files && Array.from(files).find((x) => x.type.startsWith("image/"));
+    const f = firstImage(files);
     if (f) onFile(f);
   };
+  const pasteBtn = async () => {
+    try {
+      const f = await readClipboardImage();
+      if (f) onFile(f);
+      else onError("Clipboard chưa có ảnh — hãy chụp màn hình / copy ảnh trước");
+    } catch (e: any) {
+      onError(e.message);
+    }
+  };
   const size = compact ? 72 : 160;
+  const hot = over || (compact && hover);
 
   return (
-    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+    <div
+      style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+      onMouseEnter={() => { setHover(true); onHover?.(true); }}
+      onMouseLeave={() => { setHover(false); onHover?.(false); }}
+    >
       <div
         tabIndex={0}
         role="button"
-        title="Kéo ảnh vào đây, bấm để chọn ảnh, hoặc bấm vào rồi Ctrl+V để dán"
+        title={compact ? "Kéo ảnh vào, bấm để chọn, hoặc trỏ chuột vào đây rồi Ctrl+V để dán" : "Kéo ảnh vào, bấm để chọn, hoặc Ctrl+V để dán"}
         onClick={() => !busy && fileRef.current?.click()}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileRef.current?.click(); } }}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }}
         onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) pick(e.dataTransfer.files); }}
-        onPaste={(e) => { if (!busy) pick(e.clipboardData.files); }}
         style={{
           width: compact ? size : "100%", maxWidth: compact ? size : 360, height: size,
-          border: `2px dashed ${over ? "#ff9800" : "#444"}`, borderRadius: 10,
-          background: over ? "#2a1d05" : "#181818", cursor: busy ? "wait" : "pointer",
+          border: `2px dashed ${hot ? "#ff9800" : "#444"}`, borderRadius: 10,
+          background: hot ? "#2a1d05" : "#181818", cursor: busy ? "wait" : "pointer",
           display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden",
           position: "relative", outline: "none", flexShrink: 0,
         }}
@@ -80,18 +121,23 @@ function ProofDrop({ url, onFile, onRemove, busy, compact }: {
         ) : (
           <div style={{ textAlign: "center", color: "#888", fontSize: compact ? 11 : 13, padding: 6 }}>
             <div style={{ fontSize: compact ? 20 : 30 }}>{busy ? "⏳" : "📷"}</div>
-            {busy ? "Đang tải…" : compact ? "Thả ảnh" : <>Kéo thả ảnh chuyển khoản vào đây<br />hoặc bấm để chọn · Ctrl+V để dán</>}
+            {busy ? "Đang tải…" : compact ? (hover ? "Ctrl+V" : "Thả ảnh") : <>Kéo thả ảnh chuyển khoản vào đây<br />hoặc bấm để chọn · Ctrl+V để dán</>}
           </div>
         )}
         {url && busy && <div style={{ position: "absolute", fontSize: 24 }}>⏳</div>}
         <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }}
           onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
       </div>
-      {url && !busy && (
+      {!busy && (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <a href={url} target="_blank" rel="noreferrer" style={{ ...smallBtn, textDecoration: "none", textAlign: "center" }}>🔍 Xem</a>
-          <button type="button" onClick={() => fileRef.current?.click()} style={smallBtn}>🔄 Đổi ảnh</button>
-          {onRemove && <button type="button" onClick={onRemove} style={{ ...smallBtn, color: "#ff8a8a" }}>✕ Xóa ảnh</button>}
+          <button type="button" onClick={pasteBtn} style={smallBtn} title="Dán ảnh đang có trong clipboard">📋 Dán ảnh</button>
+          {url && (
+            <>
+              <a href={url} target="_blank" rel="noreferrer" style={{ ...smallBtn, textDecoration: "none", textAlign: "center" }}>🔍 Xem</a>
+              <button type="button" onClick={() => fileRef.current?.click()} style={smallBtn}>🔄 Đổi ảnh</button>
+              {onRemove && <button type="button" onClick={onRemove} style={{ ...smallBtn, color: "#ff8a8a" }}>✕ Xóa ảnh</button>}
+            </>
+          )}
         </div>
       )}
     </div>
@@ -203,6 +249,24 @@ export default function CommissionTab() {
     }
   };
 
+  // Ctrl+V ở bất cứ đâu trong thẻ: dán vào ô ảnh của dòng đang trỏ chuột, không thì vào ô ảnh của form
+  const hoverRow = useRef<Commission | null>(null);
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const f = firstImage(e.clipboardData?.files);
+      if (!f) return;
+      const el = e.target as HTMLElement | null;
+      const typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && e.clipboardData?.types.includes("text/plain");
+      if (typing) return; // đang dán chữ vào ô nhập
+      e.preventDefault();
+      const row = hoverRow.current;
+      if (row) { if (rowBusy !== row._id) onRowFile(row, f); }
+      else if (!uploading) onProofFile(f);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
+
   const copyNote = async () => {
     try { await navigator.clipboard.writeText(note); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch {}
   };
@@ -273,7 +337,7 @@ export default function CommissionTab() {
 
           <div>
             <span style={label}>Ảnh chụp đã chuyển khoản (có thể thêm sau)</span>
-            <ProofDrop url={proof} busy={uploading} onFile={onProofFile} onRemove={() => setProof("")} />
+            <ProofDrop url={proof} busy={uploading} onFile={onProofFile} onRemove={() => setProof("")} onError={setError} />
           </div>
         </div>
 
@@ -342,7 +406,8 @@ export default function CommissionTab() {
                   <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>{c.amount ? `${money(c.amount)} đ` : <span style={{ color: "#666" }}>—</span>}</td>
                   <td style={{ ...td, color: "#aaa", fontSize: 13 }}>{c.note}</td>
                   <td style={td}>
-                    <ProofDrop compact url={c.proofUrl} busy={rowBusy === c._id} onFile={(f) => onRowFile(c, f)} onRemove={() => removeRowProof(c)} />
+                    <ProofDrop compact url={c.proofUrl} busy={rowBusy === c._id} onFile={(f) => onRowFile(c, f)} onRemove={() => removeRowProof(c)} onError={setError}
+                      onHover={(a) => { hoverRow.current = a ? c : (hoverRow.current?._id === c._id ? null : hoverRow.current); }} />
                   </td>
                   <td style={td}>
                     <button onClick={() => removeRow(c)} title="Xóa khỏi danh sách" style={{ ...smallBtn, color: "#ff8a8a" }}>🗑</button>
