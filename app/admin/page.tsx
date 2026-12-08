@@ -4,6 +4,7 @@ import { listingPath } from "../../lib/slug";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import CommissionTab from "./CommissionTab";
 
 type SortField = "title" | "address" | "price" | "status" | "updatedAt";
 type SortDir = "asc" | "desc";
@@ -16,7 +17,7 @@ export default function AdminDashboard() {
   const [listings, setListings] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"listings" | "users">("listings");
+  const [activeTab, setActiveTab] = useState<"listings" | "users" | "commission">("listings");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState<any>(null);
@@ -455,9 +456,14 @@ export default function AdminDashboard() {
           <button onClick={() => setActiveTab("users")} style={{ padding: "10px 20px", borderRadius: "8px", border: "none", background: activeTab === "users" ? "#0070f3" : "#111", color: "#fff", cursor: "pointer", fontWeight: "bold" }}>
             Thành viên ({users.length})
           </button>
+          <button onClick={() => setActiveTab("commission")} style={{ padding: "10px 20px", borderRadius: "8px", border: "none", background: activeTab === "commission" ? "#28a745" : "#111", color: "#fff", cursor: "pointer", fontWeight: "bold" }}>
+            💸 Hoa hồng môi giới
+          </button>
         </div>
 
-        {loading ? (
+        {activeTab === "commission" && <CommissionTab />}
+
+        {activeTab === "commission" ? null : loading ? (
           <p style={{ color: "#666" }}>Đang tải dữ liệu...</p>
         ) : (
           <>
