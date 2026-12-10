@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import CommissionTab from "./CommissionTab";
+import ExpenseTab from "./ExpenseTab";
 
 type SortField = "title" | "address" | "price" | "status" | "updatedAt";
 type SortDir = "asc" | "desc";
@@ -17,7 +18,7 @@ export default function AdminDashboard() {
   const [listings, setListings] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"listings" | "users" | "commission">("listings");
+  const [activeTab, setActiveTab] = useState<"listings" | "users" | "commission" | "expense">("listings");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState<any>(null);
@@ -457,13 +458,17 @@ export default function AdminDashboard() {
             Thành viên ({users.length})
           </button>
           <button onClick={() => setActiveTab("commission")} style={{ padding: "10px 20px", borderRadius: "8px", border: "none", background: activeTab === "commission" ? "#28a745" : "#111", color: "#fff", cursor: "pointer", fontWeight: "bold" }}>
-            💸 Hoa hồng môi giới
+            Hoa hồng môi giới
+          </button>
+          <button onClick={() => setActiveTab("expense")} style={{ padding: "10px 20px", borderRadius: "8px", border: "none", background: activeTab === "expense" ? "#9c27b0" : "#111", color: "#fff", cursor: "pointer", fontWeight: "bold" }}>
+            Chi phí
           </button>
         </div>
 
         {activeTab === "commission" && <CommissionTab />}
+        {activeTab === "expense" && <ExpenseTab />}
 
-        {activeTab === "commission" ? null : loading ? (
+        {activeTab === "commission" || activeTab === "expense" ? null : loading ? (
           <p style={{ color: "#666" }}>Đang tải dữ liệu...</p>
         ) : (
           <>
