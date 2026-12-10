@@ -7,7 +7,7 @@ import { guard } from "../../billing/_shared";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Sửa 1 lần chuyển (vd. cập nhật / đổi / xóa ảnh chụp chuyển khoản). */
+/** Sửa 1 lần chuyển (điền thông tin sau, đổi / xóa ảnh chụp chuyển khoản…). Cho phép để trống các trường. */
 export async function PATCH(req: Request, { params }: Ctx) {
   const denied = await guard();
   if (denied) return denied;
@@ -15,8 +15,6 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (!isValidObjectId(id)) return NextResponse.json({ error: "Sai mã" }, { status: 400 });
   try {
     const data = cleanCommission(await req.json());
-    if (data.room === "" || data.bankAccount === "" || data.bankBin === "")
-      return NextResponse.json({ error: "Thiếu số phòng / ngân hàng / số tài khoản" }, { status: 400 });
     await connectDB();
     const doc = await Commission.findByIdAndUpdate(id, { $set: data }, { new: true }).lean();
     if (!doc) return NextResponse.json({ error: "Không tìm thấy" }, { status: 404 });

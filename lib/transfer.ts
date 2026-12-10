@@ -31,6 +31,6 @@ export function cleanTransfer(body: any, subject: string, note: (s: string) => s
   }
   if (body.proofRotation !== undefined) out.proofRotation = normRotation(parseNumber(body.proofRotation));
   else if (out.proofUrl !== undefined) out.proofRotation = 0; // đổi / xóa ảnh → về góc 0
-  if (out[subject]) out.note = note(out[subject] as string);
+  if (out[subject] !== undefined) out.note = out[subject] ? note(out[subject] as string) : "";
   return out;
 }

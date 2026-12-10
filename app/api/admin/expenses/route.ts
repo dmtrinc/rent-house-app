@@ -20,9 +20,12 @@ export async function POST(req: Request) {
   if (denied) return denied;
   try {
     const data = cleanExpense(await req.json());
-    if (!data.content) return NextResponse.json({ error: "Thiếu nội dung chi" }, { status: 400 });
-    if (!data.bankBin) return NextResponse.json({ error: "Chưa chọn ngân hàng" }, { status: 400 });
-    if (!data.bankAccount) return NextResponse.json({ error: "Thiếu số tài khoản" }, { status: 400 });
+    // Có ảnh chuyển khoản → cho lưu trước, điền thông tin sau
+    if (!data.proofUrl) {
+      if (!data.content) return NextResponse.json({ error: "Thiếu nội dung chi" }, { status: 400 });
+      if (!data.bankBin) return NextResponse.json({ error: "Chưa chọn ngân hàng" }, { status: 400 });
+      if (!data.bankAccount) return NextResponse.json({ error: "Thiếu số tài khoản" }, { status: 400 });
+    }
     await connectDB();
     return NextResponse.json(await Expense.create(data));
   } catch (e: any) {

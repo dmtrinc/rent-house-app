@@ -54,6 +54,12 @@ async function uploadProof(file: File): Promise<string> {
   return data.secure_url;
 }
 
+/** Ngày dạng yyyy-mm-dd (giờ VN) cho ô chọn ngày. */
+function dateInput(s: string) {
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? todayVN() : d.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+}
+
 function fmtDate(s: string) {
   const d = new Date(s);
   return isNaN(d.getTime()) ? "" : d.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -254,6 +260,9 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
   const [form, setForm] = useState(EMPTY);
   // Tên người nhận do máy tự điền (người dùng tự gõ thì không ghi đè nữa)
   const [nameAuto, setNameAuto] = useState(false);
+  // Dòng đang sửa (null = đang tạo mới)
+  const [editing, setEditing] = useState<Commission | null>(null);
+  const formTop = useRef<HTMLDivElement>(null);
   const [proof, setProof] = useState("");
   const [proofRotation, setProofRotation] = useState(0);
   const [uploading, setUploading] = useState(false);
@@ -318,6 +327,8 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
   const note = subject ? cfg.note(subject) : "";
   const amount = parseNumber(form.amount);
   const ready = Boolean(form.bankBin && account && subject);
+  // Có ảnh chuyển khoản là lưu được, thông tin điền sau
+  const canSave = ready || Boolean(proof) || Boolean(editing);
 
   // Vẽ mã VietQR ngay khi đủ ngân hàng + STK + mô tả khoản chuyển
   const payload = ready ? vietQrPayload({ bin: form.bankBin, account, amount, note }) : "";
@@ -335,6 +346,7 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
   const recipients = useMemo(() => {
     const seen = new Map<string, Commission>();
     for (const c of list ?? []) {
+      if (!c.bankAccount) continue;
       const k = `${c.bankBin}|${c.bankAccount}`;
       if (!seen.has(k)) seen.set(k, c);
     }
@@ -348,21 +360,47 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
     finally { setUploading(false); }
   };
 
+  const resetForm = () => {
+    setForm({ ...EMPTY, paidAt: todayVN() });
+    setNameAuto(false);
+    setProof("");
+    setProofRotation(0);
+    setEditing(null);
+  };
+
+  /** Mở 1 dòng đã lưu lên form để điền / sửa thông tin. */
+  const startEdit = (c: Commission) => {
+    setForm({
+      bankBin: c.bankBin || BANKS[0].bin,
+      bankAccount: c.bankAccount || "",
+      accountName: c.accountName || "",
+      subject: subj(c),
+      amount: c.amount ? String(c.amount) : "",
+      paidAt: dateInput(c.paidAt),
+    });
+    setNameAuto(false);
+    setProof(c.proofUrl || "");
+    setProofRotation(c.proofRotation ?? 0);
+    setEditing(c);
+    setError("");
+    formTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const save = async () => {
-    if (!ready) return;
+    if (!canSave) return;
     setSaving(true);
     setError("");
     try {
       const { subject: _s, ...rest } = form;
-      const doc = await api<Commission>(endpoint, {
-        method: "POST",
-        json: { ...rest, [cfg.subject]: subject, bankAccount: account, amount, proofUrl: proof, proofRotation },
-      });
-      setList((l) => [doc, ...(l ?? [])]);
-      setForm({ ...EMPTY, paidAt: todayVN() });
-      setNameAuto(false);
-      setProof("");
-      setProofRotation(0);
+      const json = { ...rest, [cfg.subject]: subject, bankAccount: account, amount, proofUrl: proof, proofRotation };
+      if (editing) {
+        const doc = await api<Commission>(`${endpoint}/${editing._id}`, { method: "PATCH", json });
+        setList((l) => (l ?? []).map((c) => (c._id === doc._id ? doc : c)));
+      } else {
+        const doc = await api<Commission>(endpoint, { method: "POST", json });
+        setList((l) => [doc, ...(l ?? [])]);
+      }
+      resetForm();
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -394,6 +432,7 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
     try {
       await api(`${endpoint}/${c._id}`, { method: "DELETE" });
       setList((l) => (l ?? []).filter((x) => x._id !== c._id));
+      if (editing?._id === c._id) resetForm();
     } catch (e: any) {
       setError(e.message);
     }
@@ -436,9 +475,14 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
       )}
 
       {/* ═══ 1. Tạo mã QR chuyển khoản ═══ */}
-      <div style={{ ...card, display: "flex", gap: 20, flexWrap: "wrap" }}>
+      <div ref={formTop} style={{ ...card, display: "flex", gap: 20, flexWrap: "wrap", scrollMarginTop: 16, ...(editing ? { outline: "2px solid #ff9800" } : {}) }}>
         <div style={{ flex: "1 1 340px", display: "flex", flexDirection: "column", gap: 12 }}>
-          <h3 style={{ margin: 0, color: "#ff9800" }}>{cfg.title}</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0, color: "#ff9800" }}>
+              {editing ? `✏️ Sửa: ${subj(editing) || "khoản chưa điền"} (${fmtDate(editing.paidAt)})` : cfg.title}
+            </h3>
+            {editing && <button type="button" onClick={resetForm} style={smallBtn}>✕ Hủy sửa</button>}
+          </div>
 
           {recipients.length > 0 && (
             <div>
@@ -510,13 +554,18 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
                 <button type="button" onClick={copyNote} style={{ ...smallBtn, marginTop: 6 }}>{copied ? "✓ Đã chép" : "📋 Chép nội dung"}</button>
               </div>
               <button onClick={save} disabled={saving || uploading} style={{ ...btn("#28a745"), width: "100%", opacity: saving || uploading ? 0.6 : 1 }}>
-                {saving ? "Đang lưu…" : uploading ? "Đang tải ảnh…" : "✅ Đã chuyển — lưu vào danh sách"}
+                {saving ? "Đang lưu…" : uploading ? "Đang tải ảnh…" : editing ? "💾 Lưu thay đổi" : "✅ Đã chuyển — lưu vào danh sách"}
               </button>
             </>
           ) : (
             <div style={{ width: 240, height: 240, border: "2px dashed #333", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", color: "#666", padding: 20, boxSizing: "border-box" }}>
               Nhập số tài khoản, chọn ngân hàng và {cfg.subjectLabel.toLowerCase()} để hiện mã QR
             </div>
+          )}
+          {!(ready && qrSvg) && canSave && (
+            <button onClick={save} disabled={saving || uploading} style={{ ...btn("#28a745"), width: "100%", opacity: saving || uploading ? 0.6 : 1 }}>
+              {saving ? "Đang lưu…" : uploading ? "Đang tải ảnh…" : editing ? "💾 Lưu thay đổi" : "💾 Lưu ảnh — điền thông tin sau"}
+            </button>
           )}
         </div>
       </div>
@@ -549,12 +598,12 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
               ) : shown.length === 0 ? (
                 <tr><td colSpan={7} style={{ ...td, color: "#666" }}>{q ? "Không tìm thấy." : `Chưa có ${noun} nào.`}</td></tr>
               ) : shown.map((c) => (
-                <tr key={c._id}>
+                <tr key={c._id} style={editing?._id === c._id ? { background: "#2a1d05" } : undefined}>
                   <td style={{ ...td, whiteSpace: "nowrap" }}>{fmtDate(c.paidAt)}</td>
-                  <td style={{ ...td, fontWeight: 700 }}>{subj(c)}</td>
+                  <td style={{ ...td, fontWeight: 700 }}>{subj(c) || <span style={{ color: "#fbbf24", fontWeight: 400 }}>chưa điền</span>}</td>
                   <td style={td}>
                     <div>{c.accountName || <span style={{ color: "#666" }}>—</span>}</div>
-                    <div style={{ color: "#888", fontSize: 13 }}>{bankName(c.bankBin) || c.bankBin} · {c.bankAccount}</div>
+                    {c.bankAccount && <div style={{ color: "#888", fontSize: 13 }}>{bankName(c.bankBin) || c.bankBin} · {c.bankAccount}</div>}
                   </td>
                   <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>{c.amount ? `${money(c.amount)} đ` : <span style={{ color: "#666" }}>—</span>}</td>
                   <td style={{ ...td, color: "#aaa", fontSize: 13 }}>{c.note}</td>
@@ -562,7 +611,8 @@ export default function TransferTab({ cfg }: { cfg: TransferConfig }) {
                     <ProofDrop compact url={c.proofUrl} rotation={c.proofRotation ?? 0} onRotate={(deg) => patchRow(c._id, { proofRotation: deg })} busy={rowBusy === c._id} onFile={(f) => onRowFile(c, f)} onRemove={() => removeRowProof(c)} onError={setError}
                       onHover={(a) => { hoverRow.current = a ? c : (hoverRow.current?._id === c._id ? null : hoverRow.current); }} />
                   </td>
-                  <td style={td}>
+                  <td style={{ ...td, whiteSpace: "nowrap" }}>
+                    <button onClick={() => startEdit(c)} title="Sửa / điền thông tin" style={{ ...smallBtn, marginRight: 4 }}>✏️</button>
                     <button onClick={() => removeRow(c)} title="Xóa khỏi danh sách" style={{ ...smallBtn, color: "#ff8a8a" }}>🗑</button>
                   </td>
                 </tr>
