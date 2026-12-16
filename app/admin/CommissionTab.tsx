@@ -11,7 +11,7 @@ const CFG: TransferConfig = {
   note: commissionNote,
   title: "💸 Chuyển hoa hồng môi giới",
   noun: "khoản hoa hồng",
-  nameSources: ["/api/admin/expenses"],
+  nameSources: ["/api/admin/expenses", "/api/admin/advances"],
 };
 
 export default function CommissionTab() {

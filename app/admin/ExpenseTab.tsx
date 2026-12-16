@@ -11,7 +11,7 @@ const CFG: TransferConfig = {
   note: expenseNote,
   title: "🧾 Chuyển tiền chi phí",
   noun: "khoản chi",
-  nameSources: ["/api/admin/commissions"],
+  nameSources: ["/api/admin/commissions", "/api/admin/advances"],
 };
 
 export default function ExpenseTab() {
