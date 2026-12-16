@@ -239,7 +239,6 @@ function ProofDrop({ url, rotation = 0, onRotate, onFile, onRemove, onError, onH
           <button type="button" onClick={pasteBtn} style={smallBtn} title="Dán ảnh đang có trong clipboard">📋 Dán ảnh</button>
           {url && (
             <>
-              <button type="button" onClick={() => setViewing(true)} style={smallBtn}>🔍 Xem</button>
               <button type="button" onClick={() => fileRef.current?.click()} style={smallBtn}>🔄 Đổi ảnh</button>
               {onRemove && <button type="button" onClick={onRemove} style={{ ...smallBtn, color: "#ff8a8a" }}>✕ Xóa ảnh</button>}
             </>
